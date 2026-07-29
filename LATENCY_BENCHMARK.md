@@ -65,6 +65,21 @@ To isolate only the DiT/DDIM core:
 
 Do not present `--scope denoiser` as complete model-query latency.
 
+## Optional `torch.compile`
+
+The default benchmark uses upstream-style eager execution. To test an optimized
+denoiser separately:
+
+```bash
+./run_latency.sh --scope denoiser --compile --warmup 100 --runs 100
+```
+
+This compiles `noise_pred_net` with `torch.compile(mode="reduce-overhead")`.
+Compilation happens during warm-up and is excluded from measured samples. The
+first warm-up can take several minutes. Keep eager and compiled results labeled
+separately because the UWM paper and released evaluation code do not specify
+`torch.compile`.
+
 ## Environment controls
 
 The benchmark pins the upstream software generation:

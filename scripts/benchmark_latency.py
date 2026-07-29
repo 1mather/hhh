@@ -96,6 +96,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--latent-patch-h", type=int, default=4)
     parser.add_argument("--latent-patch-w", type=int, default=4)
     parser.add_argument(
+        "--compile",
+        dest="compile_model",
+        action="store_true",
+        help="Compile the UWM noise-prediction network before timing.",
+    )
+    parser.add_argument(
+        "--compile-mode",
+        choices=("default", "reduce-overhead", "max-autotune"),
+        default="reduce-overhead",
+        help="torch.compile mode; only used with --compile.",
+    )
+    parser.add_argument(
         "--allow-tf32",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -165,6 +177,8 @@ def resolve_config(args: argparse.Namespace) -> dict[str, Any]:
                 args.latent_patch_h,
                 args.latent_patch_w,
             ],
+            "compile": args.compile_model,
+            "compile_mode": args.compile_mode,
             "allow_tf32": args.allow_tf32,
             "smoke_test": args.smoke_test,
         }
@@ -393,6 +407,21 @@ def make_model_and_input(
     return model.to(device).eval(), obs_dict
 
 
+def compile_denoiser(
+    model: UnifiedWorldModel, config: dict[str, Any]
+) -> UnifiedWorldModel:
+    if not config["compile"]:
+        return model
+    if not hasattr(torch, "compile"):
+        raise RuntimeError("--compile requires PyTorch with torch.compile support")
+    model.noise_pred_net = torch.compile(
+        model.noise_pred_net,
+        mode=config["compile_mode"],
+        dynamic=False,
+    )
+    return model
+
+
 def output_shapes(value: Any) -> Any:
     if isinstance(value, torch.Tensor):
         return list(value.shape)
@@ -602,6 +631,12 @@ def print_header(
     print(f"Repository commit : {metadata['repo_commit']}")
     print(f"Sampling mode     : {config['mode']}")
     print(f"Scope             : {config['scope']}")
+    execution = (
+        f"torch.compile({config['compile_mode']})"
+        if config["compile"]
+        else "eager"
+    )
+    print(f"Execution         : {execution}")
     precision = (
         config["dtype"].upper()
         if config["dtype"] == "fp32"
@@ -676,6 +711,7 @@ def main() -> int:
     metadata = environment_metadata(device)
     model, obs_dict = make_model_and_input(config, device)
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
+    model = compile_denoiser(model, config)
     print_header(config, metadata, parameter_count)
 
     timing, last_output = run_benchmark(model, obs_dict, config, device)
