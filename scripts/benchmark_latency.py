@@ -407,6 +407,60 @@ def make_model_and_input(
     return model.to(device).eval(), obs_dict
 
 
+class DeviceTimestepAdapter(nn.Module):
+    """Keep scheduler timesteps outside the compiled CUDA-only graph."""
+
+    def __init__(
+        self,
+        module: nn.Module,
+        num_train_steps: int,
+        device: torch.device,
+    ):
+        super().__init__()
+        self.module = module
+        self.register_buffer(
+            "timestep_values",
+            torch.arange(num_train_steps, dtype=torch.long, device=device),
+            persistent=False,
+        )
+
+    def _prepare(
+        self,
+        timestep: torch.Tensor,
+        batch_size: int,
+    ) -> torch.Tensor:
+        if timestep.device == self.timestep_values.device:
+            prepared = timestep.to(dtype=torch.long)
+        elif timestep.numel() == 1:
+            prepared = self.timestep_values[int(timestep.item())]
+        else:
+            prepared = timestep.to(
+                device=self.timestep_values.device,
+                dtype=torch.long,
+            )
+        if prepared.ndim == 0:
+            prepared = prepared.expand(batch_size)
+        return prepared
+
+    def forward(
+        self,
+        global_cond: torch.Tensor,
+        action: torch.Tensor,
+        action_t: torch.Tensor,
+        next_obs: torch.Tensor,
+        next_obs_t: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        action_t = self._prepare(action_t, action.shape[0])
+        next_obs_t = self._prepare(next_obs_t, next_obs.shape[0])
+        return self.module(
+            global_cond,
+            action,
+            action_t,
+            next_obs,
+            next_obs_t,
+        )
+
+
 def compile_denoiser(
     model: UnifiedWorldModel, config: dict[str, Any]
 ) -> UnifiedWorldModel:
@@ -414,10 +468,16 @@ def compile_denoiser(
         return model
     if not hasattr(torch, "compile"):
         raise RuntimeError("--compile requires PyTorch with torch.compile support")
-    model.noise_pred_net = torch.compile(
+    compiled_denoiser = torch.compile(
         model.noise_pred_net,
         mode=config["compile_mode"],
         dynamic=False,
+    )
+    device = next(model.parameters()).device
+    model.noise_pred_net = DeviceTimestepAdapter(
+        compiled_denoiser,
+        num_train_steps=model.num_train_steps,
+        device=device,
     )
     return model
 

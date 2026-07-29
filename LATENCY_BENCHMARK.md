@@ -76,9 +76,11 @@ denoiser separately:
 
 This compiles `noise_pred_net` with `torch.compile(mode="reduce-overhead")`.
 Compilation happens during warm-up and is excluded from measured samples. The
-first warm-up can take several minutes. Keep eager and compiled results labeled
-separately because the UWM paper and released evaluation code do not specify
-`torch.compile`.
+first warm-up can take several minutes. A lightweight adapter moves the
+upstream scheduler's CPU timestep onto the GPU before entering the compiled
+module, allowing the denoiser graph itself to remain CUDA-only. Keep eager and
+compiled results labeled separately because the UWM paper and released
+evaluation code do not specify `torch.compile`.
 
 ## Environment controls
 
