@@ -35,3 +35,8 @@ MANIFEST
 logdir/
 wandb/
 logs/
+
+# Standalone latency benchmark artifacts
+.venv-latency/
+.latency-tools/
+latency_results/

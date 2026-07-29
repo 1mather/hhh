@@ -1,0 +1,10 @@
+# Minimal dependencies for the synthetic UWM latency benchmark.
+# PyTorch and torchvision are installed separately by run_latency.sh so that
+# the CUDA 12.1 wheels are selected explicitly on NVIDIA Linux hosts.
+diffusers==0.30.0
+einops==0.7.0
+huggingface-hub==0.23.4
+numpy==1.26.4
+safetensors==0.4.4
+timm==1.0.9
+transformers==4.44.0
